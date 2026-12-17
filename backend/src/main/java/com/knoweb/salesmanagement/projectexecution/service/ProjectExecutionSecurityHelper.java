@@ -15,34 +15,47 @@ import java.util.UUID;
 
 @Component
 public class ProjectExecutionSecurityHelper {
-    
+
     private final ProjectExecutionWorkspaceRepository workspaceRepository;
     private final EmployeeRepository employeeRepository;
     private final ProjectTeamMemberRepository teamMemberRepository;
-    
+
     public ProjectExecutionSecurityHelper(ProjectExecutionWorkspaceRepository workspaceRepository, EmployeeRepository employeeRepository, ProjectTeamMemberRepository teamMemberRepository) {
         this.workspaceRepository = workspaceRepository;
         this.employeeRepository = employeeRepository;
         this.teamMemberRepository = teamMemberRepository;
     }
-    
+
+    public boolean isSystemAdmin(Collection<? extends GrantedAuthority> authorities) {
+        return authorities.stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_SYSTEM_ADMIN") || a.getAuthority().equals("SYSTEM_ADMIN"));
+    }
+
+    public boolean isTopManagement(Collection<? extends GrantedAuthority> authorities) {
+        return authorities.stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_TOP_MANAGEMENT") || a.getAuthority().equals("TOP_MANAGEMENT"));
+    }
+
+    public boolean isProjectManagerRole(Collection<? extends GrantedAuthority> authorities) {
+        return authorities.stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_PROJECT_MANAGER") || a.getAuthority().equals("PROJECT_MANAGER"));
+    }
+
     public ProjectExecutionWorkspace getWorkspaceAndVerifyWriteAccess(UUID workspaceId, UUID userId, Collection<? extends GrantedAuthority> authorities) {
         ProjectExecutionWorkspace workspace = workspaceRepository.findById(workspaceId)
                 .orElseThrow(() -> new RuntimeException("Workspace not found"));
-                
-        // Ensure that CLOSED workspaces reject any further mutations.
+
         assertWorkspaceNotClosed(workspace);
-                
-        boolean isSystemAdmin = authorities.stream().anyMatch(a -> a.getAuthority().equals("SYSTEM_ADMIN"));
-        if (isSystemAdmin) {
-            return workspace; // Admin bypass
+
+        if (isSystemAdmin(authorities)) {
+            throw new AccessDeniedException("SYSTEM_ADMIN is blocked from operational project execution mutations");
         }
-        
+
         boolean hasWriteAuthority = authorities.stream().anyMatch(a -> a.getAuthority().equals("PROJECT_EXECUTION_WRITE"));
         if (!hasWriteAuthority) {
             throw new AccessDeniedException("User does not have write permission for project execution");
         }
-        
+
         boolean isProjectManager = false;
         if (workspace.getProjectManager() != null) {
             Employee employee = employeeRepository.findByUserId(userId).orElse(null);
@@ -50,14 +63,121 @@ public class ProjectExecutionSecurityHelper {
                 isProjectManager = workspace.getProjectManager().getId().equals(employee.getId());
             }
         }
-        
-        // Wait, what if they are an employee submitting their own daily progress? 
-        // This method is for generic workspace write access (PM).
-        // Individual services (like daily progress, labour) will have separate checks for employee-specific writes.
+
         if (!isProjectManager) {
             throw new AccessDeniedException("User is not the assigned Project Manager for this workspace");
         }
-        
+
+        return workspace;
+    }
+
+    public void verifyAssignedProjectManager(ProjectExecutionWorkspace workspace, UUID userId, Collection<? extends GrantedAuthority> authorities) {
+        if (isSystemAdmin(authorities)) {
+            throw new AccessDeniedException("SYSTEM_ADMIN is blocked from operational project execution mutations");
+        }
+
+        boolean isProjectManager = false;
+        if (workspace.getProjectManager() != null) {
+            Employee employee = employeeRepository.findByUserId(userId).orElse(null);
+            if (employee != null) {
+                isProjectManager = workspace.getProjectManager().getId().equals(employee.getId());
+            }
+        }
+
+        if (!isProjectManager) {
+            throw new AccessDeniedException("User is not the assigned Project Manager for this workspace");
+        }
+    }
+
+    public ProjectExecutionWorkspace getWorkspaceAndVerifyReadAccess(UUID workspaceId, UUID userId, Collection<? extends GrantedAuthority> authorities) {
+        ProjectExecutionWorkspace workspace = workspaceRepository.findById(workspaceId)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Workspace not found"));
+
+        if (isSystemAdmin(authorities) || isTopManagement(authorities)) {
+            return workspace;
+        }
+
+        Employee employee = employeeRepository.findByUserId(userId).orElse(null);
+        if (employee == null) {
+            throw new AccessDeniedException("User is not associated with an employee profile");
+        }
+
+        boolean isPmRole = isProjectManagerRole(authorities);
+        if (isPmRole) {
+            if (workspace.getProjectManager() != null && workspace.getProjectManager().getId().equals(employee.getId())) {
+                return workspace;
+            }
+            throw new AccessDeniedException("User is not the assigned Project Manager for this workspace");
+        }
+
+        boolean isMember = teamMemberRepository.existsByTechnicalProjectIdAndEmployeeIdAndStatus(
+                workspace.getTechnicalProject().getId(),
+                employee.getId(),
+                ProjectTeamMemberStatus.ACTIVE
+        );
+
+        if (isMember) {
+            return workspace;
+        }
+
+        throw new AccessDeniedException("User is not an active team member for this project");
+    }
+
+    public ProjectExecutionWorkspace getWorkspaceAndVerifyTeamMemberAccess(UUID workspaceId, UUID userId, Collection<? extends GrantedAuthority> authorities, String requiredPermission) {
+        ProjectExecutionWorkspace workspace = workspaceRepository.findById(workspaceId)
+                .orElseThrow(() -> new RuntimeException("Workspace not found"));
+
+        assertWorkspaceNotClosed(workspace);
+
+        if (isSystemAdmin(authorities)) {
+            throw new AccessDeniedException("SYSTEM_ADMIN is blocked from operational project execution mutations");
+        }
+
+        boolean hasPermission = authorities.stream().anyMatch(a -> a.getAuthority().equals(requiredPermission));
+        if (!hasPermission) {
+            throw new AccessDeniedException("User does not have the required permission: " + requiredPermission);
+        }
+
+        Employee employee = employeeRepository.findByUserId(userId)
+                .orElseThrow(() -> new AccessDeniedException("Employee record not found"));
+
+        validateEmployeeInProjectTeam(workspace, employee.getId());
+
+        return workspace;
+    }
+
+    public ProjectExecutionWorkspace getWorkspaceAndVerifyOperationalAccess(UUID workspaceId, UUID userId, Collection<? extends GrantedAuthority> authorities, String requiredPermission) {
+        ProjectExecutionWorkspace workspace = workspaceRepository.findById(workspaceId)
+                .orElseThrow(() -> new RuntimeException("Workspace not found"));
+
+        assertWorkspaceNotClosed(workspace);
+
+        if (isSystemAdmin(authorities)) {
+            throw new AccessDeniedException("SYSTEM_ADMIN is blocked from operational project execution mutations");
+        }
+
+        boolean hasWriteAuthority = authorities.stream().anyMatch(a -> a.getAuthority().equals("PROJECT_EXECUTION_WRITE"));
+
+        Employee employee = employeeRepository.findByUserId(userId)
+                .orElseThrow(() -> new AccessDeniedException("Employee record not found"));
+
+        boolean isProjectManager = false;
+        if (workspace.getProjectManager() != null) {
+            isProjectManager = workspace.getProjectManager().getId().equals(employee.getId());
+        }
+
+        if (hasWriteAuthority && isProjectManager) {
+            return workspace;
+        }
+
+        boolean hasTeamPermission = authorities.stream().anyMatch(a -> a.getAuthority().equals(requiredPermission));
+        if (!hasTeamPermission) {
+            throw new AccessDeniedException("User does not have required access to perform this operation.");
+        }
+
+        validateEmployeeInProjectTeam(workspace, employee.getId());
+
         return workspace;
     }
 

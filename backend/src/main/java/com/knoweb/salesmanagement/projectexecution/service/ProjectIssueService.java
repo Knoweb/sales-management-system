@@ -47,30 +47,30 @@ public class ProjectIssueService {
 
     @Transactional
     public ProjectIssueDTO reportIssue(ProjectIssueDTO dto, UUID userId, Collection<? extends GrantedAuthority> authorities) {
-        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyWriteAccess(dto.getWorkspaceId(), userId, authorities);
+        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyOperationalAccess(dto.getWorkspaceId(), userId, authorities, "PROJECT_ISSUE_CREATE");
 
         ProjectIssue issue = new ProjectIssue();
         issue.setWorkspace(workspace);
-        
+
         if (dto.getTaskId() != null) {
             ProjectTask task = taskRepository.findById(dto.getTaskId())
                     .orElseThrow(() -> new RuntimeException("Task not found"));
             issue.setTask(task);
         }
-        
+
         issue.setTitle(dto.getTitle());
         issue.setDescription(dto.getDescription());
         issue.setSeverity(com.knoweb.salesmanagement.projectexecution.enums.IssueSeverity.valueOf(dto.getSeverity()));
         issue.setStatus(com.knoweb.salesmanagement.projectexecution.enums.IssueStatus.OPEN);
         issue.setReportedBy(userId);
         issue.setReportedDate(OffsetDateTime.now());
-        
+
         if (dto.getOwnerId() != null) {
             User owner = userRepository.findById(dto.getOwnerId())
                     .orElseThrow(() -> new RuntimeException("Owner not found"));
             issue.setOwner(owner);
         }
-        
+
         ProjectIssueDTO resultDto = mapToDTO(issueRepository.save(issue));
 
         InternalAuditLogEvent auditEvent = new InternalAuditLogEvent();
@@ -100,25 +100,25 @@ public class ProjectIssueService {
 
         return resultDto;
     }
-    
+
     @Transactional
     public ProjectIssueDTO updateIssueStatus(UUID issueId, String status, String resolutionNote, UUID userId, Collection<? extends GrantedAuthority> authorities) {
         ProjectIssue issue = issueRepository.findById(issueId)
                 .orElseThrow(() -> new RuntimeException("Issue not found"));
-                
+
         securityHelper.getWorkspaceAndVerifyWriteAccess(issue.getWorkspace().getId(), userId, authorities);
-        
+
         ProjectIssueDTO previousDto = mapToDTO(issue);
 
         issue.setStatus(com.knoweb.salesmanagement.projectexecution.enums.IssueStatus.valueOf(status));
         if (resolutionNote != null && !resolutionNote.isBlank()) {
             issue.setResolutionNote(resolutionNote);
         }
-        
+
         if ("RESOLVED".equals(status) || "CLOSED".equals(status)) {
             issue.setResolvedDate(OffsetDateTime.now());
         }
-        
+
         ProjectIssueDTO resultDto = mapToDTO(issueRepository.save(issue));
 
         InternalAuditLogEvent auditEvent = new InternalAuditLogEvent();

@@ -51,11 +51,17 @@ public class ProjectLabourService {
 
     @Transactional
     public ProjectLabourEntryDTO recordLabour(ProjectLabourEntryDTO dto, UUID userId, Collection<? extends GrantedAuthority> authorities) {
-        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyWriteAccess(dto.getWorkspaceId(), userId, authorities);
-        
+        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyOperationalAccess(dto.getWorkspaceId(), userId, authorities, "PROJECT_LABOUR_CREATE");
+
+        Employee currentEmployee = employeeRepository.findByUserId(userId).orElseThrow();
+        boolean isProjectManager = workspace.getProjectManager() != null && workspace.getProjectManager().getId().equals(currentEmployee.getId());
+        if (!isProjectManager && !dto.getEmployeeId().equals(currentEmployee.getId())) {
+            throw new org.springframework.security.access.AccessDeniedException("Cannot submit labour on behalf of another employee");
+        }
+
         ProjectTask task = taskRepository.findById(dto.getTaskId())
                 .orElseThrow(() -> new RuntimeException("Task not found"));
-                
+
         Employee employee = employeeRepository.findById(dto.getEmployeeId())
                 .orElseThrow(() -> new RuntimeException("Employee not found"));
 
@@ -70,30 +76,30 @@ public class ProjectLabourService {
         entry.setDescription(dto.getDescription());
         entry.setSubmittedBy(userId);
         entry.setCreatedAt(OffsetDateTime.now());
-        
+
         return mapToDTO(labourRepository.save(entry));
     }
-    
+
     @Transactional
     public void approveLabour(UUID entryId, UUID userId, Collection<? extends GrantedAuthority> authorities) {
         ProjectLabourEntry entry = labourRepository.findById(entryId)
                 .orElseThrow(() -> new RuntimeException("Labour entry not found"));
-        
+
         securityHelper.getWorkspaceAndVerifyWriteAccess(entry.getWorkspace().getId(), userId, authorities);
-        
+
         User approver = userRepository.findById(userId).orElseThrow();
         entry.setApprovedBy(approver);
         entry.setUpdatedAt(OffsetDateTime.now());
         labourRepository.save(entry);
     }
-    
+
     @Transactional
     public void rejectLabour(UUID entryId, UUID userId, Collection<? extends GrantedAuthority> authorities) {
         ProjectLabourEntry entry = labourRepository.findById(entryId)
                 .orElseThrow(() -> new RuntimeException("Labour entry not found"));
-        
+
         securityHelper.getWorkspaceAndVerifyWriteAccess(entry.getWorkspace().getId(), userId, authorities);
-        
+
         // simple deletion for rejected entries, or we could add a status field
         labourRepository.delete(entry);
     }

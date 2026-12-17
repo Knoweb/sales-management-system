@@ -47,17 +47,17 @@ public class ProjectDelayService {
 
     @Transactional
     public ProjectDelayReportDTO reportDelay(ProjectDelayReportDTO dto, UUID userId, Collection<? extends GrantedAuthority> authorities) {
-        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyWriteAccess(dto.getWorkspaceId(), userId, authorities);
+        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyOperationalAccess(dto.getWorkspaceId(), userId, authorities, "PROJECT_DELAY_CREATE");
 
         ProjectDelayReport delay = new ProjectDelayReport();
         delay.setWorkspace(workspace);
-        
+
         if (dto.getTaskId() != null) {
             ProjectTask task = taskRepository.findById(dto.getTaskId())
                     .orElseThrow(() -> new RuntimeException("Task not found"));
             delay.setTask(task);
         }
-        
+
         delay.setReason(dto.getReason());
         delay.setExpectedDelayDays(dto.getExpectedDelayDays());
         delay.setRevisedExpectedDate(dto.getRevisedExpectedDate());
@@ -66,7 +66,7 @@ public class ProjectDelayService {
         delay.setReportedBy(userId);
         delay.setCreatedAt(OffsetDateTime.now());
         delay.setStatus(com.knoweb.salesmanagement.projectexecution.enums.DelayStatus.REPORTED);
-        
+
         // Use an unofficial status field handled by client if needed or a dedicated field in future
         ProjectDelayReportDTO resultDto = mapToDTO(delayRepository.save(delay));
 

@@ -60,9 +60,14 @@ export const ExecutionWorkspaceDetails: React.FC = () => {
 
     // Check if user is system admin or the assigned project manager, AND workspace is not closed
     const canEdit = !!user && !isClosed && (
-        user.roles?.includes('SYSTEM_ADMIN') || 
         (hasWritePermission && workspace?.projectManagerId === currentEmployeeId)
     );
+    const canAddProgress = !isClosed && (canEdit || user?.permissions?.includes("PROJECT_PROGRESS_CREATE"));
+    const canAddLabour = !isClosed && (canEdit || user?.permissions?.includes("PROJECT_LABOUR_CREATE"));
+    const canAddIssue = !isClosed && (canEdit || user?.permissions?.includes("PROJECT_ISSUE_CREATE"));
+    const canAddMaterial = !isClosed && (canEdit || user?.permissions?.includes("PROJECT_MATERIAL_CREATE"));
+    const canAddDelay = !isClosed && (canEdit || user?.permissions?.includes("PROJECT_DELAY_CREATE"));
+    const canAddDocument = !isClosed && (canEdit || user?.permissions?.includes("PROJECT_DOCS_CREATE"));
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -323,13 +328,13 @@ export const ExecutionWorkspaceDetails: React.FC = () => {
                     {activeTab === 'tasks' && <TasksTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
                     {activeTab === 'kanban' && <KanbanTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
                     {activeTab === 'allocations' && <AllocationsTab workspaceId={workspace.id} />}
-                    {activeTab === 'progress' && <ProgressTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
-                    {activeTab === 'labour' && <LabourTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
-                    {activeTab === 'materials' && <MaterialsTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
-                    {activeTab === 'issues' && <IssuesTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
-                    {activeTab === 'delays' && <DelaysTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
-                    {activeTab === 'documents' && <DocumentsTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
-                    {activeTab === 'photos' && <PhotosTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
+                    {activeTab === 'progress' && <ProgressTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canAddProgress} />}
+                    {activeTab === 'labour' && <LabourTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canAddLabour} />}
+                    {activeTab === 'materials' && <MaterialsTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canAddMaterial} />}
+                    {activeTab === 'issues' && <IssuesTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canAddIssue} />}
+                    {activeTab === 'delays' && <DelaysTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canAddDelay} />}
+                    {activeTab === 'documents' && <DocumentsTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canAddDocument} />}
+                    {activeTab === 'photos' && <PhotosTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canAddDocument} />}
                     {activeTab === 'approvals' && <ApprovalsTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
                     {activeTab === 'changes' && <ChangeRequestsTab workspaceId={workspace.id} onRefreshSummary={loadWorkspace} canEdit={canEdit} />}
                     {activeTab === 'closure' && <ClosureTab workspace={workspace} onRefresh={loadWorkspace} canEdit={canEdit} />}
@@ -345,4 +350,3 @@ export const ExecutionWorkspaceDetails: React.FC = () => {
         </div>
     );
 };
-

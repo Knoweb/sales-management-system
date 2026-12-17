@@ -1,14 +1,15 @@
 package com.knoweb.salesmanagement.projectexecution.controller;
 
 import com.knoweb.salesmanagement.projectexecution.dto.ExecutionWorkspaceDTO;
+import com.knoweb.salesmanagement.projectexecution.dto.ProjectClosureDTO;
 import com.knoweb.salesmanagement.projectexecution.dto.SetupWorkspaceDTO;
 import com.knoweb.salesmanagement.projectexecution.service.ProjectExecutionWorkspaceService;
+import com.knoweb.salesmanagement.security.principal.CustomUserDetails;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import com.knoweb.salesmanagement.security.principal.CustomUserDetails;
 import org.springframework.web.bind.annotation.*;
-import jakarta.validation.Valid;
 
 import java.util.List;
 import java.util.UUID;
@@ -19,9 +20,6 @@ public class ProjectExecutionWorkspaceController {
 
     private final ProjectExecutionWorkspaceService workspaceService;
 
-
-
-    
     public ProjectExecutionWorkspaceController(ProjectExecutionWorkspaceService workspaceService) {
         this.workspaceService = workspaceService;
     }
@@ -36,8 +34,8 @@ public class ProjectExecutionWorkspaceController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('PROJECT_EXECUTION_READ')")
-    public ResponseEntity<List<ExecutionWorkspaceDTO>> getAllWorkspaces() {
-        return ResponseEntity.ok(workspaceService.getAllWorkspaces());
+    public ResponseEntity<List<ExecutionWorkspaceDTO>> getAllWorkspaces(@AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(workspaceService.getAllWorkspaces(userDetails.getId(), userDetails.getAuthorities()));
     }
 
     @GetMapping("/eligible")
@@ -48,8 +46,10 @@ public class ProjectExecutionWorkspaceController {
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('PROJECT_EXECUTION_READ')")
-    public ResponseEntity<ExecutionWorkspaceDTO> getWorkspaceById(@PathVariable UUID id) {
-        return ResponseEntity.ok(workspaceService.getWorkspaceById(id));
+    public ResponseEntity<ExecutionWorkspaceDTO> getWorkspaceById(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(workspaceService.getWorkspaceById(id, userDetails.getId(), userDetails.getAuthorities()));
     }
 
     @PutMapping("/{id}/setup")
@@ -64,15 +64,16 @@ public class ProjectExecutionWorkspaceController {
     @PreAuthorize("hasAuthority('PROJECT_EXECUTION_WRITE')")
     public ResponseEntity<ExecutionWorkspaceDTO> updateClosure(
             @PathVariable UUID id,
-            @Valid @RequestBody com.knoweb.salesmanagement.projectexecution.dto.ProjectClosureDTO dto) {
-        return ResponseEntity.ok(workspaceService.updateClosure(id, dto));
+            @Valid @RequestBody ProjectClosureDTO dto,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(workspaceService.updateClosure(id, dto, userDetails.getId(), userDetails.getAuthorities()));
     }
 
     @PostMapping("/{id}/close")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAuthority('PROJECT_EXECUTION_WRITE')")
     public ResponseEntity<ExecutionWorkspaceDTO> closeWorkspace(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        return ResponseEntity.ok(workspaceService.closeWorkspace(id, userDetails.getId()));
+        return ResponseEntity.ok(workspaceService.closeWorkspace(id, userDetails.getId(), userDetails.getAuthorities()));
     }
 }

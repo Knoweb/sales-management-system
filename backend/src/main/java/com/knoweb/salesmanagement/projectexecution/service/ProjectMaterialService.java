@@ -45,52 +45,52 @@ public class ProjectMaterialService {
 
     @Transactional
     public ProjectMaterialUsageDTO recordMaterial(ProjectMaterialUsageDTO dto, UUID userId, Collection<? extends GrantedAuthority> authorities) {
-        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyWriteAccess(dto.getWorkspaceId(), userId, authorities);
+        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyOperationalAccess(dto.getWorkspaceId(), userId, authorities, "PROJECT_MATERIAL_CREATE");
 
         ProjectMaterialUsage usage = new ProjectMaterialUsage();
         usage.setWorkspace(workspace);
-        
+
         if (dto.getTaskId() != null) {
             ProjectTask task = taskRepository.findById(dto.getTaskId())
                     .orElseThrow(() -> new RuntimeException("Task not found"));
             usage.setTask(task);
         }
-        
+
         usage.setMaterialCode(dto.getMaterialCode());
         usage.setMaterialName(dto.getMaterialName());
         usage.setQuantity(dto.getQuantity());
         usage.setUnit(dto.getUnit());
         usage.setUnitCost(dto.getUnitCost());
-        
+
         // Backend calculates total cost!
         BigDecimal total = dto.getQuantity().multiply(dto.getUnitCost());
         usage.setTotalCost(total);
-        
+
         usage.setUsageDate(dto.getUsageDate());
         usage.setRecordedBy(userId);
         usage.setCreatedAt(OffsetDateTime.now());
-        
+
         return mapToDTO(materialRepository.save(usage));
     }
-    
+
     @Transactional
     public void approveMaterial(UUID usageId, UUID userId, Collection<? extends GrantedAuthority> authorities) {
         ProjectMaterialUsage usage = materialRepository.findById(usageId)
                 .orElseThrow(() -> new RuntimeException("Material usage not found"));
-                
+
         securityHelper.getWorkspaceAndVerifyWriteAccess(usage.getWorkspace().getId(), userId, authorities);
-        
+
         User approver = userRepository.findById(userId).orElseThrow();
         usage.setApprovedBy(approver);
         usage.setUpdatedAt(OffsetDateTime.now());
         materialRepository.save(usage);
     }
-    
+
     @Transactional
     public void rejectMaterial(UUID usageId, UUID userId, Collection<? extends GrantedAuthority> authorities) {
         ProjectMaterialUsage usage = materialRepository.findById(usageId)
                 .orElseThrow(() -> new RuntimeException("Material usage not found"));
-                
+
         securityHelper.getWorkspaceAndVerifyWriteAccess(usage.getWorkspace().getId(), userId, authorities);
         materialRepository.delete(usage);
     }

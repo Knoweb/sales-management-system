@@ -107,7 +107,10 @@ public class ProjectExecutionAttachmentService {
     
     @Transactional
     public ProjectExecutionAttachmentDTO uploadAttachment(UUID workspaceId, String attachmentType, org.springframework.web.multipart.MultipartFile file, String description, UUID userId, Collection<? extends GrantedAuthority> authorities) {
-        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyWriteAccess(workspaceId, userId, authorities);
+        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyOperationalAccess(workspaceId, userId, authorities, "PROJECT_DOCS_CREATE");
+        if ("FINAL_DOCUMENT".equals(attachmentType)) {
+            securityHelper.verifyAssignedProjectManager(workspace, userId, authorities);
+        }
 
         if (workspace.getStatus() == com.knoweb.salesmanagement.projectexecution.enums.ExecutionWorkspaceStatus.CLOSED) {
             throw new IllegalArgumentException("Cannot upload documents for a CLOSED project workspace.");

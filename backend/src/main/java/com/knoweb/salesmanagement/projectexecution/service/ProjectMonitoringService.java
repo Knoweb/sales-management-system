@@ -30,7 +30,7 @@ import com.knoweb.salesmanagement.notification.dto.InternalNotificationEvent;
 
 @Service
 public class ProjectMonitoringService {
-    
+
     private final DailyProgressUpdateRepository progressRepository;
     private final ProjectIssueRepository issueRepository;
     private final ProjectExecutionWorkspaceRepository workspaceRepository;
@@ -45,10 +45,10 @@ public class ProjectMonitoringService {
     private final ApplicationEventPublisher eventPublisher;
 
     public ProjectMonitoringService(
-            DailyProgressUpdateRepository progressRepository, 
-            ProjectIssueRepository issueRepository, 
-            ProjectExecutionWorkspaceRepository workspaceRepository, 
-            ProjectTaskRepository taskRepository, 
+            DailyProgressUpdateRepository progressRepository,
+            ProjectIssueRepository issueRepository,
+            ProjectExecutionWorkspaceRepository workspaceRepository,
+            ProjectTaskRepository taskRepository,
             UserRepository userRepository,
             ProjectLabourEntryRepository labourRepository,
             ProjectMaterialUsageRepository materialRepository,
@@ -74,45 +74,45 @@ public class ProjectMonitoringService {
     @Transactional(readOnly = true)
     public ProjectExecutionSummaryDTO getWorkspaceSummary(UUID workspaceId) {
         ProjectExecutionSummaryDTO summary = new ProjectExecutionSummaryDTO();
-        
+
         ProjectExecutionWorkspace workspace = workspaceRepository.findById(workspaceId)
                 .orElseThrow(() -> new RuntimeException("Workspace not found"));
-                
+
         summary.setOverallProgress(workspace.getOverallProgress() != null ? workspace.getOverallProgress() : BigDecimal.ZERO);
-        
+
         var tasks = taskRepository.findByWorkspaceId(workspaceId);
         summary.setTotalTasks(tasks.size());
         summary.setCompletedTasks(tasks.stream().filter(t -> "COMPLETED".equals(t.getStatus().name())).count());
         summary.setBlockedTasks(tasks.stream().filter(t -> "BLOCKED".equals(t.getStatus().name())).count());
         summary.setOverdueTasks(tasks.stream().filter(t -> {
-            return !"COMPLETED".equals(t.getStatus().name()) 
-                && t.getPlannedEndDate() != null 
+            return !"COMPLETED".equals(t.getStatus().name())
+                && t.getPlannedEndDate() != null
                 && t.getPlannedEndDate().isBefore(java.time.LocalDate.now());
         }).count());
-        
+
         summary.setTotalEstimatedHours(tasks.stream()
                 .map(t -> t.getEstimatedHours() != null ? t.getEstimatedHours() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add));
-                
+
         summary.setTotalActualHours(tasks.stream()
                 .map(t -> t.getActualHours() != null ? t.getActualHours() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add));
-                
+
         var labourEntries = labourRepository.findByWorkspaceId(workspaceId);
-        // Assuming labour cost per hour is 50 for simplicity if no specific rate is tracked, 
+        // Assuming labour cost per hour is 50 for simplicity if no specific rate is tracked,
         // OR we just map totalHours * rate. Since we don't have rate easily, we can just sum a fixed rate or 0.
         // For accurate project costing, we might just sum hours for now, but the frontend asks for cost.
         BigDecimal labourCost = labourEntries.stream()
                 .map(l -> l.getHours().multiply(new BigDecimal("50.00"))) // Placeholder rate
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         summary.setLabourCostTotal(labourCost);
-        
+
         var materials = materialRepository.findByWorkspaceId(workspaceId);
         BigDecimal materialCost = materials.stream()
                 .map(m -> m.getTotalCost() != null ? m.getTotalCost() : (m.getUnitCost().multiply(m.getQuantity())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         summary.setMaterialCostTotal(materialCost);
-        
+
         return summary;
     }
 
@@ -147,15 +147,21 @@ public class ProjectMonitoringService {
 
     @Transactional
     public void submitProgressUpdate(DailyProgressUpdateDTO dto, UUID currentUserId, Collection<? extends GrantedAuthority> authorities) {
-        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyWriteAccess(dto.getWorkspaceId(), currentUserId, authorities);
-        
+        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyOperationalAccess(dto.getWorkspaceId(), currentUserId, authorities, "PROJECT_PROGRESS_CREATE");
+
+        com.knoweb.salesmanagement.employee.entity.Employee currentEmployee = employeeRepository.findByUserId(currentUserId).orElseThrow();
+        boolean isProjectManager = workspace.getProjectManager() != null && workspace.getProjectManager().getId().equals(currentEmployee.getId());
+        if (!isProjectManager && !dto.getEmployeeId().equals(currentEmployee.getId())) {
+            throw new org.springframework.security.access.AccessDeniedException("Cannot submit progress on behalf of another employee");
+        }
+
         if (workspace.getStatus() == com.knoweb.salesmanagement.projectexecution.enums.ExecutionWorkspaceStatus.CLOSED) {
             throw new IllegalArgumentException("Cannot submit progress updates for a CLOSED project workspace.");
         }
 
         DailyProgressUpdate update = new DailyProgressUpdate();
         update.setWorkspace(workspace);
-        
+
         ProjectTask task = null;
         if (dto.getTaskId() != null) {
             task = taskRepository.findById(dto.getTaskId()).orElseThrow();
@@ -170,23 +176,23 @@ public class ProjectMonitoringService {
         update.setWorkCompleted(dto.getWorkCompleted());
         update.setWorkPlannedNext(dto.getWorkPlannedNext());
         update.setBlockers(dto.getBlockers());
-        
+
         BigDecimal pct = dto.getCompletionPercentage() != null ? dto.getCompletionPercentage() : BigDecimal.ZERO;
         if (pct.compareTo(new BigDecimal("100")) > 0 || pct.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Completion percentage must be between 0 and 100");
         }
         update.setCompletionPercentage(pct);
-        
+
         update.setHoursWorked(dto.getHoursWorked());
         update.setSupportRequired(dto.getSupportRequired() != null ? dto.getSupportRequired() : false);
         update.setSupportDetails(dto.getSupportDetails());
         update.setSubmittedBy(currentUserId);
-        
+
         progressRepository.saveAndFlush(update);
 
         if (task != null) {
             task.setCompletionPercentage(pct);
-            
+
             // Auto-complete if 100% and not CANCELLED
             if (pct.compareTo(new BigDecimal("100")) >= 0 && task.getStatus() != com.knoweb.salesmanagement.projectexecution.enums.TaskStatus.CANCELLED) {
                 task.setStatus(com.knoweb.salesmanagement.projectexecution.enums.TaskStatus.COMPLETED);
@@ -194,9 +200,9 @@ public class ProjectMonitoringService {
                     task.setActualEndDate(java.time.LocalDate.now());
                 }
             }
-            
+
             taskRepository.saveAndFlush(task);
-            
+
             // Support Request Notification
             if (Boolean.TRUE.equals(update.getSupportRequired()) && workspace.getProjectManager() != null && workspace.getProjectManager().getUser() != null) {
                 try {
@@ -214,7 +220,7 @@ public class ProjectMonitoringService {
                     System.err.println("Failed to send support request notification: " + e.getMessage());
                 }
             }
-            
+
             // Evaluate delay escalation
             taskService.evaluateDelayEscalation(task);
         }

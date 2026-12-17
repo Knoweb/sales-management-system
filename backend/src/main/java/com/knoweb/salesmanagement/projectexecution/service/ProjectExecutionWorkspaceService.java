@@ -45,9 +45,11 @@ public class ProjectExecutionWorkspaceService {
     private final ProjectTaskRepository taskRepository;
     private final com.knoweb.salesmanagement.projectexecution.repository.DailyProgressUpdateRepository progressRepository;
     private final ProjectExecutionAttachmentRepository attachmentRepository;
+    private final com.knoweb.salesmanagement.technicalproject.repository.ProjectTeamMemberRepository teamMemberRepository;
+    private final ProjectExecutionSecurityHelper securityHelper;
     private final ApplicationEventPublisher eventPublisher;
 
-    public ProjectExecutionWorkspaceService(ProjectExecutionWorkspaceRepository workspaceRepository, TechnicalProjectRepository technicalProjectRepository, QuotationRepository quotationRepository, ConsolidatedTechnicalEstimateRepository estimateRepository, UserRepository userRepository, ProjectTaskRepository taskRepository, EmployeeRepository employeeRepository, com.knoweb.salesmanagement.projectexecution.repository.DailyProgressUpdateRepository progressRepository, ProjectExecutionAttachmentRepository attachmentRepository, ApplicationEventPublisher eventPublisher) {
+    public ProjectExecutionWorkspaceService(ProjectExecutionWorkspaceRepository workspaceRepository, TechnicalProjectRepository technicalProjectRepository, QuotationRepository quotationRepository, ConsolidatedTechnicalEstimateRepository estimateRepository, UserRepository userRepository, ProjectTaskRepository taskRepository, EmployeeRepository employeeRepository, com.knoweb.salesmanagement.projectexecution.repository.DailyProgressUpdateRepository progressRepository, ProjectExecutionAttachmentRepository attachmentRepository, com.knoweb.salesmanagement.technicalproject.repository.ProjectTeamMemberRepository teamMemberRepository, ProjectExecutionSecurityHelper securityHelper, ApplicationEventPublisher eventPublisher) {
         this.workspaceRepository = workspaceRepository;
         this.technicalProjectRepository = technicalProjectRepository;
         this.quotationRepository = quotationRepository;
@@ -57,6 +59,8 @@ public class ProjectExecutionWorkspaceService {
         this.taskRepository = taskRepository;
         this.progressRepository = progressRepository;
         this.attachmentRepository = attachmentRepository;
+        this.teamMemberRepository = teamMemberRepository;
+        this.securityHelper = securityHelper;
         this.eventPublisher = eventPublisher;
     }
 
@@ -112,8 +116,37 @@ public class ProjectExecutionWorkspaceService {
     }
 
     @Transactional(readOnly = true)
-    public List<ExecutionWorkspaceDTO> getAllWorkspaces() {
-        return workspaceRepository.findAll().stream().map(this::mapToDTO).collect(Collectors.toList());
+    public List<ExecutionWorkspaceDTO> getAllWorkspaces(UUID userId, java.util.Collection<? extends org.springframework.security.core.GrantedAuthority> authorities) {
+        boolean isSystemAdmin = securityHelper.isSystemAdmin(authorities);
+        boolean isTopManagement = securityHelper.isTopManagement(authorities);
+
+        List<ProjectExecutionWorkspace> allWorkspaces = workspaceRepository.findAll();
+
+        if (isSystemAdmin || isTopManagement) {
+            return allWorkspaces.stream().map(this::mapToDTO).collect(Collectors.toList());
+        }
+
+        Employee employee = employeeRepository.findByUserId(userId).orElse(null);
+        if (employee == null) {
+            return new ArrayList<>();
+        }
+
+        boolean isProjectManager = securityHelper.isProjectManagerRole(authorities);
+
+        return allWorkspaces.stream()
+            .filter(ws -> {
+                if (isProjectManager) {
+                    return ws.getProjectManager() != null && ws.getProjectManager().getId().equals(employee.getId());
+                }
+
+                // If not assigned PM, check if they are a current team member
+                return teamMemberRepository.existsByTechnicalProjectIdAndEmployeeIdAndStatus(
+                        ws.getTechnicalProject().getId(),
+                        employee.getId(),
+                        com.knoweb.salesmanagement.technicalproject.enums.ProjectTeamMemberStatus.ACTIVE);
+            })
+            .map(this::mapToDTO)
+            .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
@@ -152,10 +185,16 @@ public class ProjectExecutionWorkspaceService {
     }
 
     @Transactional(readOnly = true)
+    public ExecutionWorkspaceDTO getWorkspaceById(UUID id, UUID userId, java.util.Collection<? extends org.springframework.security.core.GrantedAuthority> authorities) {
+        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyReadAccess(id, userId, authorities);
+        return mapToDTO(workspace);
+    }
+
+    @Transactional(readOnly = true)
     public ExecutionWorkspaceDTO getWorkspaceById(UUID id) {
         ProjectExecutionWorkspace workspace = workspaceRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Workspace not found"));
-        
+
         return mapToDTO(workspace);
     }
 
@@ -206,9 +245,20 @@ public class ProjectExecutionWorkspaceService {
     }
     
     @Transactional
+    public ExecutionWorkspaceDTO updateClosure(UUID workspaceId, com.knoweb.salesmanagement.projectexecution.dto.ProjectClosureDTO dto, UUID userId, java.util.Collection<? extends org.springframework.security.core.GrantedAuthority> authorities) {
+        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyWriteAccess(workspaceId, userId, authorities);
+        return updateClosureInternal(workspace, dto);
+    }
+
+    @Transactional
     public ExecutionWorkspaceDTO updateClosure(UUID workspaceId, com.knoweb.salesmanagement.projectexecution.dto.ProjectClosureDTO dto) {
         ProjectExecutionWorkspace workspace = workspaceRepository.findById(workspaceId)
                 .orElseThrow(() -> new RuntimeException("Workspace not found"));
+        return updateClosureInternal(workspace, dto);
+    }
+
+    private ExecutionWorkspaceDTO updateClosureInternal(ProjectExecutionWorkspace workspace, com.knoweb.salesmanagement.projectexecution.dto.ProjectClosureDTO dto) {
+        UUID workspaceId = workspace.getId();
 
         if (workspace.getStatus() == com.knoweb.salesmanagement.projectexecution.enums.ExecutionWorkspaceStatus.CLOSED) {
             throw new org.springframework.web.server.ResponseStatusException(
@@ -420,9 +470,20 @@ public class ProjectExecutionWorkspaceService {
     }
 
     @Transactional
+    public ExecutionWorkspaceDTO closeWorkspace(UUID workspaceId, UUID userId, java.util.Collection<? extends org.springframework.security.core.GrantedAuthority> authorities) {
+        ProjectExecutionWorkspace workspace = securityHelper.getWorkspaceAndVerifyWriteAccess(workspaceId, userId, authorities);
+        return closeWorkspaceInternal(workspace, userId);
+    }
+
+    @Transactional
     public ExecutionWorkspaceDTO closeWorkspace(UUID workspaceId, UUID userId) {
         ProjectExecutionWorkspace workspace = workspaceRepository.findById(workspaceId)
                 .orElseThrow(() -> new RuntimeException("Workspace not found"));
+        return closeWorkspaceInternal(workspace, userId);
+    }
+
+    private ExecutionWorkspaceDTO closeWorkspaceInternal(ProjectExecutionWorkspace workspace, UUID userId) {
+        UUID workspaceId = workspace.getId();
         
         if (workspace.getStatus() == com.knoweb.salesmanagement.projectexecution.enums.ExecutionWorkspaceStatus.CLOSED) {
             throw new org.springframework.web.server.ResponseStatusException(
